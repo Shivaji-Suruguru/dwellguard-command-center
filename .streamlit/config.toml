@@ -1,0 +1,14 @@
+# Pin Streamlit to the light Google Material palette used by the Command Center.
+# Without this, Streamlit follows the browser/OS dark-mode preference and renders
+# native widgets (chat messages, selectbox, chat input, tabs) with light text on
+# the app's forced light background — making them unreadable.
+[theme]
+base = "light"
+primaryColor = "#1A73E8"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8F9FA"
+textColor = "#202124"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

@@ -447,10 +447,28 @@ def check_shell_and_docker() -> None:
         "COPY toolbox /app/toolbox",
         "COPY data /app/data",
         "COPY policy /app/policy",
+        "COPY .streamlit /app/.streamlit",
         "generate_dwellguard_data.py --as-of 2026-12-25",
         "ENTRYPOINT [\"/app/entrypoint.sh\"]",
     ):
         assert token in dockerfile, f"Dockerfile missing expected instruction: {token}"
+
+    # Light theme config + chat/widget contrast overrides must stay in place,
+    # otherwise dark browser preferences make the chat and inputs unreadable.
+    theme_cfg = ROOT / ".streamlit" / "config.toml"
+    assert theme_cfg.is_file(), "Missing .streamlit/config.toml (pins the light Google theme)"
+    theme_txt = theme_cfg.read_text(encoding="utf-8")
+    for token in ('base = "light"', 'primaryColor = "#1A73E8"', 'backgroundColor = "#FFFFFF"', 'textColor = "#202124"'):
+        assert token in theme_txt, f".streamlit/config.toml missing theme token: {token}"
+    app_css = (ROOT / "app" / "command_center.py").read_text(encoding="utf-8")
+    for token in (
+        '[data-testid="stChatMessageContent"]',
+        '[data-testid="stChatInput"]',
+        '[data-baseweb="select"]',
+        '[data-testid="stExpander"]',
+        ".stApp code",
+    ):
+        assert token in app_css, f"app/command_center.py missing readability override: {token}"
 
     dockerfile_lines = [ln.strip() for ln in dockerfile.splitlines()]
     copy_policy = dockerfile_lines.index("COPY policy /app/policy")

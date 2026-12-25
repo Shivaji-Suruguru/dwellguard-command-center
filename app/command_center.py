@@ -326,6 +326,95 @@ st.markdown(
       .stTabs [aria-selected="true"] {{
         color: {G_BLUE_DARK} !important;
       }}
+
+      /* ---- Readability guards for native Streamlit widgets -----------------
+         The page forces a light Google Material surface; these overrides keep
+         chat text, inputs, dropdowns, tabs, code pills and expanders legible
+         even if a browser/OS dark-mode preference leaks through. */
+      .stApp [data-testid="stMarkdownContainer"],
+      .stApp [data-testid="stMarkdownContainer"] p,
+      .stApp [data-testid="stMarkdownContainer"] li,
+      .stApp [data-testid="stMarkdownContainer"] strong,
+      .stApp [data-testid="stMarkdownContainer"] h1,
+      .stApp [data-testid="stMarkdownContainer"] h2,
+      .stApp [data-testid="stMarkdownContainer"] h3,
+      .stApp [data-testid="stMarkdownContainer"] h4 {{
+        color: {G_INK} !important;
+      }}
+      [data-testid="stChatMessage"] {{
+        background-color: #FFFFFF !important;
+        border: 1px solid {G_BORDER} !important;
+        border-radius: 12px !important;
+      }}
+      [data-testid="stChatMessageContent"],
+      [data-testid="stChatMessageContent"] p,
+      [data-testid="stChatMessageContent"] li,
+      [data-testid="stChatMessageContent"] strong,
+      [data-testid="stChatMessageContent"] em {{
+        color: {G_INK} !important;
+        opacity: 1 !important;
+      }}
+      [data-testid="stChatMessageContent"] code,
+      .stApp code {{
+        background-color: #F1F3F4 !important;
+        color: #B3261E !important;
+        border-radius: 4px !important;
+        padding: 1px 5px !important;
+      }}
+      [data-testid="stChatInput"] {{
+        background-color: #FFFFFF !important;
+        border: 1px solid #DADCE0 !important;
+        border-radius: 14px !important;
+      }}
+      [data-testid="stChatInput"] textarea,
+      [data-testid="stChatInput"] textarea::placeholder {{
+        color: {G_INK} !important;
+        -webkit-text-fill-color: {G_INK} !important;
+        opacity: 1 !important;
+      }}
+      [data-testid="stChatInput"] textarea::placeholder {{
+        color: {G_MUTED} !important;
+        -webkit-text-fill-color: {G_MUTED} !important;
+      }}
+      [data-baseweb="select"] > div {{
+        background-color: #FFFFFF !important;
+        border-color: #DADCE0 !important;
+        color: {G_INK} !important;
+      }}
+      [data-baseweb="select"] span,
+      [data-baseweb="select"] div,
+      [data-baseweb="select"] input {{
+        color: {G_INK} !important;
+      }}
+      [data-baseweb="popover"] [role="option"],
+      [data-baseweb="popover"] li {{
+        background-color: #FFFFFF !important;
+        color: {G_INK} !important;
+      }}
+      [data-baseweb="popover"] [role="option"]:hover,
+      [data-baseweb="popover"] li:hover {{
+        background-color: {G_BLUE_TINT} !important;
+        color: {G_BLUE_DARK} !important;
+      }}
+      .stTabs [data-baseweb="tab"] p,
+      .stTabs [data-baseweb="tab"] {{
+        color: #5F6368 !important;
+      }}
+      .stTabs [aria-selected="true"] p,
+      .stTabs [aria-selected="true"] {{
+        color: {G_BLUE_DARK} !important;
+      }}
+      [data-testid="stExpander"] {{
+        background-color: #FFFFFF !important;
+        border: 1px solid #DADCE0 !important;
+        border-radius: 10px !important;
+      }}
+      [data-testid="stExpander"] summary,
+      [data-testid="stExpander"] summary p,
+      [data-testid="stExpander"] p,
+      [data-testid="stExpander"] li {{
+        color: {G_INK} !important;
+      }}
     </style>
     """,
     unsafe_allow_html=True,

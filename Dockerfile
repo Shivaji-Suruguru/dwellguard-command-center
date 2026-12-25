@@ -24,6 +24,7 @@ COPY dwellguard_agent /app/dwellguard_agent
 COPY toolbox /app/toolbox
 COPY data /app/data
 COPY policy /app/policy
+COPY .streamlit /app/.streamlit
 # Rebuild the deterministic SQLite snapshot inside the image. data/*.db and
 # data/csv/ are gitignored, so a deploy from a clean clone is fully reproducible.
 RUN python3 /app/data/generate_dwellguard_data.py --as-of 2026-12-25
