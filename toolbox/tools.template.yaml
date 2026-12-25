@@ -1,0 +1,514 @@
+# =============================================================================
+# MCP Toolbox for Databases (v1.19.0 multi-document config) — DwellGuard
+# =============================================================================
+# Extension of Project 5's four-source least-privilege control plane, portable
+# to any analyst workstation (zero external database required):
+#   1. Policy Context Set (OKF v0.2 style)   -> type: sqlite (policy db, FTS5)
+#   2. Leakage Analytics Warehouse           -> type: sqlite (wh db, SELECT-only tools)
+#   3. Recovery Ops Core (read-only)         -> type: sqlite (ops db, SELECT-only tools)
+#   4. Recovery Ops Gated Action             -> type: sqlite (ONLY ops_file_dispute)
+#
+# Rendered at startup from tools.template.yaml -> tools.yaml while ${...}
+# secret placeholders (none required for local mode) are never persisted.
+# =============================================================================
+
+kind: source
+name: policy-source
+type: sqlite
+database: "{{DATA_DIR}}/dwellguard_policy.db"
+---
+kind: source
+name: warehouse-source
+type: sqlite
+database: "{{DATA_DIR}}/dwellguard_wh.db"
+---
+kind: source
+name: ops-readonly-source
+type: sqlite
+database: "{{DATA_DIR}}/dwellguard_ops.db"
+---
+kind: source
+name: ops-action-source
+type: sqlite
+database: "{{DATA_DIR}}/dwellguard_ops.db"
+
+# -----------------------------------------------------------------------------
+# LAYER 1 — POLICY CONTEXT SET (governed rules, waivers, KPI charter)
+# -----------------------------------------------------------------------------
+---
+kind: tool
+name: policy_search
+type: sqlite-sql
+source: policy-source
+description: >
+  Search the DwellGuard Policy Context Set (carrier contract rules, waiver
+  policies, dispute filing deadlines, rate caps, KPI definitions). Use short
+  keyword queries such as 'free time', 'detention clock', 'holiday', 'port
+  closure waiver', 'rate cap', 'duplicate invoice', 'dispute deadline', or
+  'recovery KPI'. Returns policy_ref, section and an excerpt.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: query
+    type: string
+    description: Keyword query, e.g. 'holiday exclusion' or 'dispute deadline'.
+statement: |
+  SELECT
+    policy_ref,
+    title,
+    section,
+    snippet(policy_search_idx, 3, '[', ']', '…', 28) AS excerpt
+  FROM policy_search_idx
+  WHERE policy_search_idx MATCH ?
+  ORDER BY rank
+  LIMIT 8;
+---
+kind: tool
+name: policy_lookup
+type: sqlite-sql
+source: policy-source
+description: >
+  Look up the full text of one policy document by its policy_ref returned by
+  policy_search (for example 'DMG-RULE-04', 'DMG-WAIVER-02',
+  'DMG-POL-2026-02'). Returns every section of the policy.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: policy_ref
+    type: string
+    description: Exact policy reference such as 'DMG-RULE-04' or 'DMG-POL-2026-02'.
+statement: |
+  SELECT policy_ref, title, section, chunk_order, text
+  FROM policy_chunks
+  WHERE UPPER(policy_ref) = UPPER(?)
+  ORDER BY chunk_order;
+
+# -----------------------------------------------------------------------------
+# LAYER 2 — LEAKAGE ANALYTICS WAREHOUSE (read-only SELECT tools)
+# -----------------------------------------------------------------------------
+---
+kind: tool
+name: wh_get_leakage_by_region
+type: sqlite-sql
+source: warehouse-source
+description: >
+  Returns audited invoices, billed USD, identified leakage USD, recoverable
+  leakage (overcharges >= $400), and invoice error rate grouped by region.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+statement: |
+  SELECT
+    c.region AS region,
+    COUNT(*) AS invoices_audited,
+    ROUND(SUM(i.billed_amount_usd), 2) AS billed_usd,
+    ROUND(SUM(i.overcharge_usd), 2) AS leaked_usd,
+    ROUND(SUM(CASE WHEN i.overcharge_usd >= 400 THEN i.overcharge_usd ELSE 0 END), 2) AS recoverable_leakage_usd,
+    ROUND(100.0 * SUM(CASE WHEN i.overcharge_usd > 0 THEN 1 ELSE 0 END) / COUNT(*), 1) AS invoice_error_rate_pct
+  FROM invoices i
+  JOIN containers c ON c.container_id = i.container_id
+  GROUP BY c.region
+  ORDER BY leaked_usd DESC;
+---
+kind: tool
+name: wh_get_carrier_scorecard
+type: sqlite-sql
+source: warehouse-source
+description: >
+  Returns a carrier scorecard: invoices audited, billed USD, identified leakage
+  USD, leakage rate percent, and invoice error rate percent per ocean carrier.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+statement: |
+  SELECT
+    i.carrier_id,
+    i.carrier_name,
+    COUNT(*) AS invoices_audited,
+    ROUND(SUM(i.billed_amount_usd), 2) AS billed_usd,
+    ROUND(SUM(i.overcharge_usd), 2) AS leaked_usd,
+    ROUND(100.0 * SUM(i.overcharge_usd) / SUM(i.billed_amount_usd), 1) AS leakage_rate_pct,
+    ROUND(100.0 * SUM(CASE WHEN i.overcharge_usd > 0 THEN 1 ELSE 0 END) / COUNT(*), 1) AS invoice_error_rate_pct
+  FROM invoices i
+  GROUP BY i.carrier_id, i.carrier_name
+  ORDER BY leaked_usd DESC;
+---
+kind: tool
+name: wh_get_issue_breakdown
+type: sqlite-sql
+source: warehouse-source
+description: >
+  Returns identified leakage by billing-error root cause (issue_type) with
+  invoice count, leaked USD, average overcharge, and governing policy_ref.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+statement: |
+  SELECT
+    i.issue_type,
+    i.policy_ref,
+    COUNT(*) AS invoice_lines,
+    ROUND(SUM(i.overcharge_usd), 2) AS leaked_usd,
+    ROUND(AVG(i.overcharge_usd), 2) AS avg_overcharge_usd
+  FROM invoices i
+  WHERE i.issue_type <> 'CLEAN'
+  GROUP BY i.issue_type, i.policy_ref
+  ORDER BY leaked_usd DESC;
+---
+kind: tool
+name: wh_get_carrier_contract
+type: sqlite-sql
+source: warehouse-source
+description: >
+  Returns the contracted demurrage/detention terms for a carrier: free days,
+  per-diem rates, rate caps, dispute window in days, and whether weekends and
+  terminal holidays are excluded. Pass a carrier code such as 'CAR-OCNL' or a
+  partial carrier name such as 'Pacifica'.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: carrier_ref
+    type: string
+    description: Carrier code ('CAR-OCNL') or partial carrier name ('Pacifica', 'Nordsee', 'Atlas').
+statement: |
+  SELECT
+    c.carrier_id,
+    c.carrier_name,
+    ct.contract_ref,
+    ct.effective_from,
+    ct.free_days_demurrage,
+    ct.free_days_detention,
+    ct.demurrage_rate_usd,
+    ct.detention_rate_usd,
+    ct.rate_cap_demurrage_usd,
+    ct.rate_cap_detention_usd,
+    ct.dispute_window_days,
+    ct.holiday_excluded
+  FROM carriers c
+  JOIN carrier_contracts ct ON ct.carrier_id = c.carrier_id
+  WHERE instr(lower(c.carrier_id || ' ' || c.carrier_name), lower(?)) > 0
+  ORDER BY c.carrier_id;
+---
+kind: tool
+name: wh_get_invoice_audit
+type: sqlite-sql
+source: warehouse-source
+description: >
+  Returns the complete audit trail for one invoice_id (e.g. 'INV-2026-0042'):
+  billed vs compliant amounts, overcharge, issue_type, basis_code, policy_ref,
+  carrier contract terms, and the container's event dates and closure/holiday days.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: invoice_id
+    type: string
+    description: Exact invoice identifier such as 'INV-2026-0042'.
+statement: |
+  SELECT
+    i.invoice_id,
+    i.container_id,
+    i.carrier_name,
+    c.region,
+    c.port_name,
+    c.business_unit,
+    i.invoice_date,
+    i.dispute_deadline,
+    i.paid_status,
+    i.billed_demurrage_days,
+    i.billed_detention_days,
+    i.billed_amount_usd,
+    i.compliant_amount_usd,
+    i.overcharge_usd,
+    i.issue_type,
+    i.basis_code,
+    i.policy_ref,
+    ct.contract_ref,
+    ct.free_days_demurrage,
+    ct.free_days_detention,
+    ct.demurrage_rate_usd,
+    ct.detention_rate_usd,
+    ct.dispute_window_days,
+    c.discharge_date,
+    c.available_date,
+    c.gate_out_date,
+    c.empty_return_date,
+    c.port_closed_days,
+    c.holiday_weekend_days
+  FROM invoices i
+  JOIN containers c ON c.container_id = i.container_id
+  JOIN carrier_contracts ct ON ct.carrier_id = i.carrier_id
+  WHERE UPPER(i.invoice_id) = UPPER(?);
+
+# -----------------------------------------------------------------------------
+# LAYER 3 — RECOVERY OPS CORE (live read-only tools)
+# -----------------------------------------------------------------------------
+---
+kind: tool
+name: ops_get_recovery_kpis
+type: sqlite-sql
+source: ops-readonly-source
+description: >
+  Returns live recovery KPIs from the Ops Core: open AT_RISK cases, recoverable
+  USD now, deadline-critical cases (<= 7 days) and USD, total filed disputes,
+  recovery secured USD (audit ledger), recovered and expired case counts,
+  and the snapshot as_of_date.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+statement: |
+  WITH meta AS (
+    SELECT value AS as_of FROM ops_meta WHERE key = 'as_of_date'
+  ),
+  open_cases AS (
+    SELECT * FROM recovery_cases WHERE case_status = 'AT_RISK'
+  )
+  SELECT
+    (SELECT COUNT(*) FROM open_cases) AS open_cases,
+    (SELECT ROUND(COALESCE(SUM(expected_recovery_usd), 0), 2) FROM open_cases) AS recoverable_now_usd,
+    (SELECT COUNT(*) FROM open_cases, meta
+       WHERE julianday(deadline_date) - julianday(as_of) <= 7) AS deadline_critical_cases,
+    (SELECT ROUND(COALESCE(SUM(expected_recovery_usd), 0), 2) FROM open_cases, meta
+       WHERE julianday(deadline_date) - julianday(as_of) <= 7) AS deadline_critical_usd,
+    (SELECT COUNT(*) FROM recovery_actions WHERE action_type = 'FILE_DISPUTE') AS filed_disputes,
+    (SELECT ROUND(COALESCE(SUM(recovery_amount_usd), 0), 2) FROM recovery_actions) AS recovery_secured_usd,
+    (SELECT COUNT(*) FROM recovery_cases WHERE case_status = 'RECOVERED') AS recovered_cases,
+    (SELECT COUNT(*) FROM recovery_cases WHERE case_status = 'EXPIRED') AS expired_cases,
+    (SELECT as_of FROM meta) AS as_of_date;
+---
+kind: tool
+name: ops_list_open_cases
+type: sqlite-sql
+source: ops-readonly-source
+description: >
+  Lists open AT_RISK recovery cases ordered by dispute deadline, with case_id,
+  invoice_id, container_id, carrier, region, issue_type, basis_code, policy_ref,
+  expected_recovery_usd, deadline_date, days_to_deadline, priority, recommended
+  action and evidence status. Pass region 'ALL' for every region, or a region
+  name such as 'APAC', 'Europe', or 'North America'.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: region
+    type: string
+    description: Region filter ('ALL', 'APAC', 'Europe', or 'North America').
+statement: |
+  SELECT
+    rc.case_id,
+    rc.invoice_id,
+    rc.container_id,
+    rc.carrier_name,
+    rc.region,
+    rc.port_code,
+    rc.issue_type,
+    rc.basis_code,
+    rc.policy_ref,
+    rc.expected_recovery_usd,
+    rc.deadline_date,
+    CAST(julianday(rc.deadline_date) - julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date')) AS INTEGER) AS days_to_deadline,
+    CASE
+      WHEN julianday(rc.deadline_date) - julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date')) <= 7 THEN 'CRITICAL'
+      WHEN julianday(rc.deadline_date) - julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date')) <= 21 THEN 'HIGH'
+      ELSE 'NORMAL'
+    END AS priority,
+    rc.recommended_action,
+    rc.evidence_status,
+    rc.case_status
+  FROM recovery_cases rc
+  WHERE rc.case_status = 'AT_RISK'
+    AND instr(lower(rc.region || '|ALL'), lower(?)) > 0
+  ORDER BY rc.deadline_date ASC, rc.case_id ASC
+  LIMIT 30;
+---
+kind: tool
+name: ops_get_case_details
+type: sqlite-sql
+source: ops-readonly-source
+description: >
+  Fetches complete live case details for one case_id (for example
+  'RCO-2026-0090'): carrier, region, issue_type, policy_ref, expected recovery,
+  invoice date, deadline date, days_to_deadline, status, evidence pack summary,
+  and recommended action.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: case_id
+    type: string
+    description: Exact recovery case identifier such as 'RCO-2026-0090'.
+statement: |
+  SELECT
+    rc.case_id,
+    rc.invoice_id,
+    rc.container_id,
+    rc.carrier_name,
+    rc.region,
+    rc.port_code,
+    rc.issue_type,
+    rc.basis_code,
+    rc.policy_ref,
+    rc.expected_recovery_usd,
+    rc.invoice_date,
+    rc.deadline_date,
+    CAST(julianday(rc.deadline_date) - julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date')) AS INTEGER) AS days_to_deadline,
+    rc.recommended_action,
+    rc.case_status,
+    rc.opened_date,
+    rc.filed_at,
+    rc.resolved_at,
+    rc.evidence_status,
+    rc.evidence_summary,
+    rc.evidence_pack_ref
+  FROM recovery_cases rc
+  WHERE UPPER(rc.case_id) = UPPER(?);
+---
+kind: tool
+name: ops_build_evidence_pack
+type: sqlite-sql
+source: ops-readonly-source
+description: >
+  Checks whether a recovery case is eligible to file right now: returns the
+  evidence pack reference, evidence checklist summary, governing basis_code and
+  policy_ref, expected recovery USD, deadline date, days_to_deadline,
+  eligible_to_file (1 or 0), case_status and recommended_action.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+parameters:
+  - name: case_id
+    type: string
+    description: Exact recovery case identifier such as 'RCO-2026-0090'.
+statement: |
+  SELECT
+    rc.case_id,
+    rc.evidence_pack_ref,
+    rc.evidence_status,
+    rc.evidence_summary,
+    rc.basis_code,
+    rc.policy_ref,
+    rc.issue_type,
+    rc.expected_recovery_usd,
+    rc.deadline_date,
+    CAST(julianday(rc.deadline_date) - julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date')) AS INTEGER) AS days_to_deadline,
+    CASE
+      WHEN rc.case_status = 'AT_RISK'
+       AND rc.evidence_status = 'READY'
+       AND julianday(rc.deadline_date) >= julianday((SELECT value FROM ops_meta WHERE key = 'as_of_date'))
+      THEN 1 ELSE 0
+    END AS eligible_to_file,
+    rc.case_status,
+    rc.recommended_action
+  FROM recovery_cases rc
+  WHERE UPPER(rc.case_id) = UPPER(?);
+---
+kind: tool
+name: ops_get_recovery_ledger
+type: sqlite-sql
+source: ops-readonly-source
+description: >
+  Lists the most recent entries in the immutable recovery audit ledger
+  (public recovery actions): case_id, invoice_id, carrier, region, action_type,
+  recovery_amount_usd, basis_code, policy_ref, actor_id, created_at.
+annotations:
+  readOnlyHint: true
+  idempotentHint: true
+statement: |
+  SELECT
+    ra.action_id,
+    ra.case_id,
+    ra.invoice_id,
+    ra.carrier_id,
+    (SELECT carrier_name FROM recovery_cases rc WHERE rc.case_id = ra.case_id) AS carrier_name,
+    (SELECT region FROM recovery_cases rc WHERE rc.case_id = ra.case_id) AS region,
+    ra.action_type,
+    ra.recovery_amount_usd,
+    ra.basis_code,
+    ra.policy_ref,
+    ra.actor_id,
+    ra.created_at
+  FROM recovery_actions ra
+  ORDER BY ra.action_id DESC
+  LIMIT 25;
+
+# -----------------------------------------------------------------------------
+# LAYER 4 — GATED ACTION TOOL (the ONLY write statement in the system)
+# -----------------------------------------------------------------------------
+---
+kind: tool
+name: ops_file_dispute
+type: sqlite-sql
+source: ops-action-source
+description: >
+  Files a recovery dispute for one AT_RISK case by atomically inserting an
+  audited row into the recovery ledger and flipping the case status to FILED.
+  Guarded by a SQLite trigger that rejects any case that is not open with READY
+  evidence. ONLY invoke when the user explicitly asks to file a dispute for a
+  specific case_id (e.g., 'File dispute for RCO-2026-0090'); never guess a case_id.
+annotations:
+  readOnlyHint: false
+  destructiveHint: false
+  idempotentHint: false
+parameters:
+  - name: case_id
+    type: string
+    description: Exact AT_RISK case_id to file (e.g., 'RCO-2026-0090').
+  - name: actor_id
+    type: string
+    description: Actor identifier recorded in the audit ledger (e.g., 'adk-gemini-copilot').
+statement: |
+  WITH target AS (
+    SELECT case_id, invoice_id, container_id, carrier_id, basis_code, policy_ref, expected_recovery_usd
+    FROM recovery_cases
+    WHERE UPPER(case_id) = UPPER(?)
+      AND case_status = 'AT_RISK'
+      AND evidence_status = 'READY'
+  )
+  INSERT INTO recovery_actions (
+    case_id, invoice_id, container_id, carrier_id, action_type,
+    recovery_amount_usd, basis_code, policy_ref, actor_id, notes, created_at
+  )
+  SELECT
+    case_id, invoice_id, container_id, carrier_id, 'FILE_DISPUTE',
+    expected_recovery_usd, basis_code, policy_ref, ?,
+    'Dispute package filed via DwellGuard ADK gated action',
+    strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+  FROM target
+  RETURNING action_id, case_id, invoice_id, action_type, recovery_amount_usd, basis_code, policy_ref, actor_id, created_at;
+
+# -----------------------------------------------------------------------------
+# LEAST-PRIVILEGE TOOLSETS (MAPPED 1-TO-1 TO ADK SPECIALIST AGENTS)
+# -----------------------------------------------------------------------------
+---
+kind: toolset
+name: policy_guardian_toolset
+tools:
+  - policy_search
+  - policy_lookup
+  - wh_get_carrier_contract
+---
+kind: toolset
+name: leakage_analyst_toolset
+tools:
+  - wh_get_leakage_by_region
+  - wh_get_carrier_scorecard
+  - wh_get_issue_breakdown
+  - wh_get_carrier_contract
+  - wh_get_invoice_audit
+---
+kind: toolset
+name: evidence_auditor_toolset
+tools:
+  - ops_get_recovery_kpis
+  - ops_list_open_cases
+  - ops_get_case_details
+  - ops_build_evidence_pack
+  - ops_get_recovery_ledger
+---
+kind: toolset
+name: recovery_ops_action_toolset
+tools:
+  - ops_file_dispute

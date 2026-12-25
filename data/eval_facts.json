@@ -1,0 +1,150 @@
+{
+  "as_of_date": "2026-12-25",
+  "invoices_audited": 1434,
+  "total_billed_usd": 2396380.53,
+  "identified_leakage_usd": 209090.53,
+  "leakage_rate_pct": 8.73,
+  "top_region_by_leakage": "APAC",
+  "top_region_leakage_usd": 90874.37,
+  "top_carrier_by_leakage": "Pacifica Container Line",
+  "top_carrier_leakage_usd": 63176.65,
+  "top_issue_type": "DUPLICATE_CHARGE",
+  "top_issue_leakage_usd": 71895.0,
+  "kpis": {
+    "open_cases": 18,
+    "recoverable_now_usd": 27139.45,
+    "critical_cases": 6,
+    "critical_usd": 11159.45,
+    "filed_disputes": 98,
+    "recovery_secured_usd": 106107.05,
+    "recovered_cases": 65,
+    "expired_cases": 59
+  },
+  "first_open_case": {
+    "case_id": "RCO-2026-0090",
+    "carrier_name": "Pacifica Container Line",
+    "region": "APAC",
+    "issue_type": "FREE_TIME_NOT_APPLIED",
+    "expected_recovery_usd": 1155.0,
+    "deadline_date": "2026-12-26",
+    "days_left": 1
+  },
+  "open_by_region": [
+    {
+      "region": "APAC",
+      "cases": 8,
+      "recoverable_usd": 14200.0
+    },
+    {
+      "region": "Europe",
+      "cases": 6,
+      "recoverable_usd": 8755.0
+    },
+    {
+      "region": "North America",
+      "cases": 4,
+      "recoverable_usd": 4184.45
+    }
+  ],
+  "status_counts": {
+    "AT_RISK": 18,
+    "EXPIRED": 59,
+    "FILED": 33,
+    "RECOVERED": 65
+  },
+  "policy_docs": [
+    "DMG-POL-2026-01",
+    "DMG-POL-2026-02",
+    "DMG-POL-2026-03",
+    "DMG-RULE-04",
+    "DMG-RULE-05",
+    "DMG-RULE-07",
+    "DMG-RULE-11",
+    "DMG-RULE-15",
+    "DMG-RULE-18",
+    "DMG-WAIVER-02"
+  ],
+  "issue_breakdown": [
+    {
+      "issue_type": "DUPLICATE_CHARGE",
+      "invoices": 34,
+      "leakage": 71895.0
+    },
+    {
+      "issue_type": "FREE_TIME_NOT_APPLIED",
+      "invoices": 82,
+      "leakage": 59435.0
+    },
+    {
+      "issue_type": "DETENTION_STARTS_EARLY",
+      "invoices": 47,
+      "leakage": 39345.0
+    },
+    {
+      "issue_type": "RATE_CAP_BREACH",
+      "invoices": 31,
+      "leakage": 15280.53
+    },
+    {
+      "issue_type": "WAIVER_NOT_NETTED",
+      "invoices": 32,
+      "leakage": 13130.0
+    },
+    {
+      "issue_type": "PORT_CLOSURE_WAIVER",
+      "invoices": 16,
+      "leakage": 5685.0
+    },
+    {
+      "issue_type": "HOLIDAY_WEEKEND_COUNTED",
+      "invoices": 8,
+      "leakage": 4320.0
+    }
+  ],
+  "carrier_breakdown": [
+    {
+      "carrier_name": "Pacifica Container Line",
+      "invoices": 353,
+      "billed": 599966.65,
+      "leakage": 63176.65
+    },
+    {
+      "carrier_name": "Atlas Maritime",
+      "invoices": 375,
+      "billed": 531976.42,
+      "leakage": 60251.42
+    },
+    {
+      "carrier_name": "Nordsee Lines",
+      "invoices": 363,
+      "billed": 731512.82,
+      "leakage": 53617.82
+    },
+    {
+      "carrier_name": "Oceanic Line",
+      "invoices": 343,
+      "billed": 532924.64,
+      "leakage": 32044.64
+    }
+  ],
+  "region_breakdown": [
+    {
+      "region": "APAC",
+      "invoices": 560,
+      "billed": 836469.37,
+      "leakage": 90874.37
+    },
+    {
+      "region": "Europe",
+      "invoices": 508,
+      "billed": 945547.82,
+      "leakage": 76472.82
+    },
+    {
+      "region": "North America",
+      "invoices": 366,
+      "billed": 614363.34,
+      "leakage": 41743.34
+    }
+  ]
+}

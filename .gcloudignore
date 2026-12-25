@@ -1,0 +1,19 @@
+# Files excluded from `gcloud run deploy --source .` upload
+.git/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+toolbox/toolbox
+toolbox/toolbox.exe
+toolbox/tools.yaml
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/csv/
+docs/images/
+eval/results/
+adc*.json

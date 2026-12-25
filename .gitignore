@@ -1,0 +1,41 @@
+# Environment & secrets (NEVER commit!)
+.env
+.env.*
+!.env.example
+credentials/
+secrets/
+*.key
+*.pem
+adc*.json
+
+# Downloaded binaries, rendered configs & logs
+toolbox/toolbox
+toolbox/toolbox.exe
+toolbox/tools.yaml
+toolbox/*.log
+install.log
+
+# Build & cache artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.adk/
+*.egg-info/
+
+# Deterministic synthetic dataset (regenerate with data/generate_dwellguard_data.py;
+# the Docker image rebuilds it at build time, so DBs/CSVs are never committed)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/csv/
+
+# Evaluation runtime outputs (keep golden set + script committed)
+eval/results/
+
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,4 @@
+# Keep LF line endings on every OS so shell entrypoints (entrypoint.sh, infra/*.sh)
+# never get CRLF when a Windows clone is used as a Docker / Cloud Build context.
+* text=auto eol=lf
+*.png binary
